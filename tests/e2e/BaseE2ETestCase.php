@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\E2E;
 
+use App\Libraries\Nebula\FakeHostExecutor;
+use App\Libraries\Nebula\SystemHostExecutor;
 use App\Libraries\NebulaService;
 use App\Models\CompanyModel;
 use App\Models\DeviceModel;
@@ -40,7 +42,7 @@ abstract class BaseE2ETestCase extends CIUnitTestCase
      */
     protected array $activeSession = [];
 
-    protected string $scratchDir = '/Users/esweb/.gemini/antigravity/scratch/teamwork_tmp/752b80f9-a8d4-4790-b50a-1a3395236f8a';
+    protected string $scratchDir = '';
 
     protected static bool $overrodePrefix = false;
 
@@ -52,9 +54,15 @@ abstract class BaseE2ETestCase extends CIUnitTestCase
 
     protected function setUp(): void
     {
+        $this->scratchDir = sys_get_temp_dir() . '/netcrew_e2e_' . getmypid();
         $this->ensureUnprefixedTestsDatabase(false);
 
         parent::setUp();
+
+        NebulaService::resetState();
+        if ((new SystemHostExecutor())->findLocalBinary() === null) {
+            NebulaService::setExecutor(new FakeHostExecutor());
+        }
 
         Services::resetSingle('auth');
         Services::resetSingle('security');
@@ -86,7 +94,9 @@ abstract class BaseE2ETestCase extends CIUnitTestCase
 
     protected function tearDown(): void
     {
-        if (is_dir($this->scratchDir)) {
+        NebulaService::resetState();
+
+        if ($this->scratchDir !== '' && is_dir($this->scratchDir)) {
             foreach (glob($this->scratchDir . '/*') ?: [] as $file) {
                 if (is_file($file)) {
                     @unlink($file);
@@ -518,30 +528,10 @@ abstract class BaseE2ETestCase extends CIUnitTestCase
      */
     protected function inspectNebulaCertJson(string $pemCert): array
     {
-        $bin = NebulaService::findLocalBinary();
-        $this->assertNotNull($bin, 'nebula-cert binary must be available for cryptographic assertions.');
+        $decoded = NebulaService::inspectCert($pemCert);
+        $this->assertIsArray($decoded, 'Nebula certificate inspection must return decoded JSON details.');
 
-        if (! is_dir($this->scratchDir)) {
-            mkdir($this->scratchDir, 0700, true);
-        }
-
-        $certFile = $this->scratchDir . '/inspect_' . bin2hex(random_bytes(6)) . '.crt';
-        file_put_contents($certFile, trim($pemCert) . "\n");
-
-        try {
-            $out  = [];
-            $code = 1;
-            exec(sprintf('%s print -json -path %s 2>&1', escapeshellarg($bin), escapeshellarg($certFile)), $out, $code);
-            $raw = implode("\n", $out);
-            $this->assertSame(0, $code, 'nebula-cert print -json failed: ' . $raw);
-
-            $decoded = json_decode($raw, true);
-            $this->assertIsArray($decoded, 'nebula-cert print -json output must be valid JSON: ' . $raw);
-
-            return $decoded[0] ?? $decoded;
-        } finally {
-            @unlink($certFile);
-        }
+        return $decoded;
     }
 
     /**

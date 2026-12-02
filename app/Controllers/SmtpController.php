@@ -7,30 +7,6 @@ use App\Controllers\BaseController;
 class SmtpController extends BaseController
 {
     // ---------------------------------------------------------------------
-    // Mostrar formulario de ajustes SMTP
-    // ---------------------------------------------------------------------
-    public function smtp()
-    {
-        $settings = service('settings');
-
-        $data = [
-            'fromEmail'   => $settings->get('Email.fromEmail'),
-            'fromName'    => $settings->get('Email.fromName'),
-            'smtp_host'   => $settings->get('Email.SMTPHost') ?: 'smtp.gmail.com',
-            'smtp_user'   => $settings->get('Email.SMTPUser'),
-            'smtp_pass'   => !empty($settings->get('Email.SMTPPass')) ? '********' : '',
-            'smtp_port'   => $settings->get('Email.SMTPPort') ?: 587,
-            'smtp_crypto' => $settings->get('Email.SMTPCrypto') ?: 'tls',
-            'mailType'    => $settings->get('Email.mailType') ?: 'html',
-            'title'       => 'Configuración SMTP',
-        ];
-
-        echo view('template/header', $data);
-        echo view('settings/smtp', $data);
-        echo view('template/footer');
-    }
-
-    // ---------------------------------------------------------------------
     // Actualizar ajustes SMTP
     // ---------------------------------------------------------------------
     public function smtpUpdate()

@@ -3,8 +3,9 @@
 namespace App\Controllers;
 
 use App\Libraries\NebulaService;
+use App\Libraries\PeerStatusResolver;
+use App\Libraries\ShareTokenProvisioner;
 use App\Models\AuditLogModel;
-use App\Models\CompanyModel;
 use App\Models\DeviceModel;
 use App\Models\NetworkModel;
 
@@ -12,11 +13,15 @@ class DeviceController extends BaseController
 {
     protected $deviceModel;
     protected $networkModel;
+    protected ShareTokenProvisioner $shareProvisioner;
+    protected PeerStatusResolver $peerStatusResolver;
 
     public function __construct()
     {
-        $this->deviceModel = new DeviceModel();
-        $this->networkModel = new NetworkModel();
+        $this->deviceModel        = new DeviceModel();
+        $this->networkModel       = new NetworkModel();
+        $this->shareProvisioner   = new ShareTokenProvisioner(null, $this->deviceModel, $this->networkModel);
+        $this->peerStatusResolver = new PeerStatusResolver($this->deviceModel);
     }
 
     // ---------------------------------------------------------------------
@@ -281,26 +286,15 @@ class DeviceController extends BaseController
         }
 
         // Validar cuota máxima de dispositivos de la empresa
-        $companyId = (int) ($network->company_id ?? 0);
-        if ($companyId > 0) {
-            $company = (new CompanyModel())->find($companyId);
-            if ($company && (int) ($company->max_devices ?? 0) > 0) {
-                $companyDevicesCount = (int) \Config\Database::connect()
-                    ->table('devices')
-                    ->join('networks', 'networks.id = devices.network_id', 'inner')
-                    ->where('networks.company_id', $companyId)
-                    ->countAllResults();
-                if ($companyDevicesCount >= (int) $company->max_devices) {
-                    $msg = "La empresa ha alcanzado su límite máximo de dispositivos ({$company->max_devices}).";
-                    if (!$isAjax) {
-                        return redirect()->back()->withInput()->with('error', $msg);
-                    }
-                    return $this->response->setJSON([
-                        'success' => false,
-                        'message' => $msg
-                    ])->setStatusCode(400);
-                }
+        $quotaError = $this->tenantAccess()->checkDeviceQuota((int) ($network->company_id ?? 0));
+        if ($quotaError !== null) {
+            if (!$isAjax) {
+                return redirect()->back()->withInput()->with('error', $quotaError);
             }
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => $quotaError,
+            ])->setStatusCode(400);
         }
 
         // Validar capacidad de la red (/24 = máx 253 nodos)
@@ -864,23 +858,8 @@ class DeviceController extends BaseController
             return $this->response->setJSON(['success' => false, 'message' => 'No se puede compartir un nodo inactivo o expirado'])->setStatusCode(400);
         }
 
-        $token = bin2hex(random_bytes(24));
-        $expiresAt = date('Y-m-d H:i:s', strtotime('+60 minutes'));
-
-        $db = \Config\Database::connect();
-
-        // Limpiar tokens anteriores de este nodo para evitar reutilización
-        $db->table('device_share_tokens')
-           ->where('device_id', $device->id)
-           ->delete();
-
-        $db->table('device_share_tokens')->insert([
-            'device_id'  => $device->id,
-            'token'      => $token,
-            'expires_at' => $expiresAt,
-            'used'       => 0,
-            'created_at' => date('Y-m-d H:i:s'),
-        ]);
+        $issued = $this->shareProvisioner->issue((int) $device->id, 60);
+        $token  = $issued['token'];
 
         $auditCompanyId = ((int) ($network->company_id ?? 0)) ?: null;
         AuditLogModel::log('DEVICE_SHARE_LINK', "Generó enlace temporal compartido para el nodo '{$device->name}' (ID: {$id}) en red ID: {$network->id}", null, null, $auditCompanyId);
@@ -1094,69 +1073,23 @@ class DeviceController extends BaseController
         }
 
         // 1. Detección de bots y rastreadores de vista previa para evitar que consuman o filtren el secreto
-        $userAgent = (string) $this->request->getUserAgent();
-        if (preg_match('/(facebookexternalhit|Twitterbot|Slackbot|TelegramBot|WhatsApp|Discordbot|SkypeUriPreview|Google-Read-Aloud|meta-externalagent)/i', $userAgent)) {
+        if ($this->shareProvisioner->isPreviewBot((string) $this->request->getUserAgent())) {
             return $this->response
                 ->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
                 ->setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive')
                 ->setBody('<!DOCTYPE html><html><head><title>NetCrew VPN Link</title><meta name="robots" content="noindex,nofollow"></head><body>Enlace de conexión temporal NetCrew.</body></html>');
         }
 
-        $db = \Config\Database::connect();
-        $row = $db->table('device_share_tokens')
-                  ->where('token', $token)
-                  ->where('expires_at >', date('Y-m-d H:i:s'))
-                  ->where('used', 0)
-                  ->get()
-                  ->getRow();
-
-        if (!$row) {
+        $result = $this->shareProvisioner->consumeForView((string) $token);
+        if (! $result['ok']) {
             return view('errors/html/error_404', [
-                'message' => 'El enlace de conexión ha expirado o ya ha sido utilizado.'
+                'message' => $result['error'],
             ]);
         }
 
-        $device = $this->deviceModel->find($row->device_id);
-        if (!$device) {
-            return view('errors/html/error_404', [
-                'message' => 'Dispositivo no encontrado.'
-            ]);
-        }
-
-        $network = $this->networkModel->find($device->network_id);
-        if (!$network) {
-            return view('errors/html/error_404', [
-                'message' => 'Red no encontrada.'
-            ]);
-        }
-
-        // Validar que la red y el dispositivo continúen activos y no hayan expirado
-        if (!$network->active || !$device->active || (!empty($device->expires_at) && strtotime($device->expires_at) < time())) {
-            return view('errors/html/error_404', [
-                'message' => 'El dispositivo o la red están inactivos o han expirado.'
-            ]);
-        }
-
-        // Consumir el token atómicamente en la primera visualización
-        $db->table('device_share_tokens')
-           ->where('id', $row->id)
-           ->where('used', 0)
-           ->update(['used' => 1]);
-
-        if ($db->affectedRows() !== 1) {
-            return view('errors/html/error_404', [
-                'message' => 'El enlace de conexión ya ha sido utilizado.'
-            ]);
-        }
-
-        try {
-            $payload      = $this->buildDeviceConfigPayload($network, $device);
-            $configString = $payload['content'];
-        } catch (\RuntimeException $e) {
-            return view('errors/html/error_404', [
-                'message' => $e->getMessage()
-            ]);
-        }
+        $device       = $result['device'];
+        $network      = $result['network'];
+        $configString = $result['config'];
 
         $clientConfig = config('NetCrewClient');
         $shareUrl     = $this->buildProvisioningUrl('connect/' . $token);
@@ -1194,96 +1127,25 @@ class DeviceController extends BaseController
                 ->setBody('HTTPS es obligatorio para descargar perfiles de aprovisionamiento.');
         }
 
-        $db = \Config\Database::connect();
+        $platform = (string) ($this->request->getGet('platform') ?: 'yml');
+        $result   = $this->shareProvisioner->consumeForDownload((string) $token, $platform);
 
-        $row = $db->table('device_share_tokens')
-                  ->where('token', $token)
-                  ->whereIn('used', [0, 1])
-                  ->where('expires_at >', date('Y-m-d H:i:s'))
-                  ->get()
-                  ->getRow();
-
-        if (!$row) {
-            return $this->response->setStatusCode(404)->setBody(
-                view('errors/html/error_404', [
-                    'message' => 'El enlace de conexión ha expirado o no es válido.'
-                ])
-            );
-        }
-
-        // Consumir el token de descarga atómicamente (estado 2 = descargado)
-        $db->table('device_share_tokens')
-           ->where('id', $row->id)
-           ->whereIn('used', [0, 1])
-           ->update(['used' => 2]);
-
-        if ($db->affectedRows() !== 1) {
-            return $this->response->setStatusCode(404)->setBody(
-                view('errors/html/error_404', [
-                    'message' => 'El enlace de descarga ya ha sido utilizado.'
-                ])
-            );
-        }
-
-        $device = $this->deviceModel->find($row->device_id);
-        if (!$device) {
-            return $this->response->setStatusCode(404)->setBody(
-                view('errors/html/error_404', [
-                    'message' => 'Dispositivo no encontrado.'
-                ])
-            );
-        }
-
-        $network = $this->networkModel->find($device->network_id);
-        if (!$network) {
-            return $this->response->setStatusCode(404)->setBody(
-                view('errors/html/error_404', [
-                    'message' => 'Red no encontrada.'
-                ])
-            );
-        }
-
-        if (!$network->active || !$device->active || (!empty($device->expires_at) && strtotime($device->expires_at) < time())) {
-            return $this->response->setStatusCode(404)->setBody(
-                view('errors/html/error_404', [
-                    'message' => 'El dispositivo o la red están inactivos o han expirado.'
-                ])
-            );
-        }
-
-        try {
-            $payload = $this->buildDeviceConfigPayload($network, $device);
-        } catch (\RuntimeException $e) {
-            return $this->response->setStatusCode(404)->setBody(
-                view('errors/html/error_404', [
-                    'message' => $e->getMessage()
-                ])
-            );
-        }
-
-        $platform = strtolower(trim((string) ($this->request->getGet('platform') ?: 'yml')));
-        $slug     = url_title((string) $device->name, '-', true) ?: 'nodo-' . $device->id;
-        $bundle   = \App\Libraries\NebulaInstallerService::buildForPlatform($platform, $slug, $payload['content']);
-
-        // Requisitos de seguridad de NetCrew Client para YAML: UTF-8 válido y máximo 256 KB
-        if (!in_array($platform, ['mac', 'macos', 'darwin', 'mac-sh', 'windows', 'win', 'win-ps1', 'linux'], true)) {
-            $body = (string) $bundle['body'];
-            if (!mb_check_encoding($body, 'UTF-8')) {
-                $body = mb_convert_encoding($body, 'UTF-8');
-            }
-
-            $maxBytes = config('NetCrewClient')->maxYmlBytes;
-            if (strlen($body) > $maxBytes) {
-                log_message('error', "YAML de aprovisionamiento excede {$maxBytes} bytes para dispositivo ID {$device->id}");
+        if (! $result['ok']) {
+            if ($result['status'] === 413) {
                 return $this->response
                     ->setStatusCode(413)
                     ->setHeader('Content-Type', 'text/plain; charset=utf-8')
-                    ->setBody('El archivo de configuración supera el tamaño máximo permitido (256 KB).');
+                    ->setBody((string) $result['error']);
             }
 
-            $bundle['contentType'] = 'application/yaml; charset=utf-8';
-            $bundle['body']        = $body;
+            return $this->response->setStatusCode($result['status'])->setBody(
+                view('errors/html/error_404', [
+                    'message' => $result['error'],
+                ])
+            );
         }
+
+        $bundle = $result['bundle'];
 
         return $this->response->setHeader('Content-Type', $bundle['contentType'])
                                 ->setHeader('Content-Length', (string) strlen($bundle['body']))
@@ -1368,18 +1230,7 @@ class DeviceController extends BaseController
     // ---------------------------------------------------------------------
     protected function buildDeviceConfigPayload(object $network, object $device): array
     {
-        $slug         = url_title($device->name, '-', true) ?: 'device';
-        $decryptedKey = $this->deviceModel->decryptKey((string) $device->nebula_key);
-        $usesGlobalCa = NebulaService::usesGlobalCa($network);
-        if (empty($device->nebula_crt) || $decryptedKey === '' || (! $usesGlobalCa && empty($network->nebula_ca_crt))) {
-            throw new \RuntimeException('No se pudo desencriptar el certificado o la llave privada Nebula del nodo.');
-        }
-
-        return [
-            'content'   => NebulaService::buildClientConfig($network, $device, $device->nebula_crt, $decryptedKey),
-            'filename'  => $slug . '.yml',
-            'extension' => 'yml',
-        ];
+        return $this->shareProvisioner->buildConfigPayload($network, $device);
     }
 
     // ---------------------------------------------------------------------
@@ -1446,33 +1297,7 @@ class DeviceController extends BaseController
     // ---------------------------------------------------------------------
     protected function fetchPeerStatus(object $device): ?array
     {
-        $telemetry = NebulaService::getLighthousePeerTelemetry();
-        $fp        = NebulaService::normalizeFingerprint((string) ($device->public_key ?? ''));
-        $ip        = (string) ($device->ip_address ?? '');
-
-        $peer = $telemetry['by_fp'][$fp] ?? $telemetry['by_ip'][$ip] ?? null;
-        if (! $peer) {
-            return null;
-        }
-
-        $probedReachable = false;
-        if ((int) ($device->active ?? 0) === 1 && $ip !== '') {
-            $reachable = NebulaService::probeReachableIps([$ip]);
-            if ($reachable !== null) {
-                $probedReachable   = isset($reachable[$ip]);
-                $peer['connected'] = $probedReachable;
-            }
-        }
-
-        $effectiveTs = ! empty($peer['latest_handshake']) ? (int) $peer['latest_handshake'] : 0;
-        if ($probedReachable) {
-            $effectiveTs = max($effectiveTs, time());
-        }
-        if ($effectiveTs > 0) {
-            $this->updateLastSeenFromHandshake($device, $effectiveTs);
-        }
-
-        return $peer;
+        return $this->peerStatusResolver->resolveForDevice($device);
     }
 
     // ---------------------------------------------------------------------
@@ -1489,45 +1314,8 @@ class DeviceController extends BaseController
             return $this->response->setJSON(['success' => false, 'message' => 'Acceso denegado.'])->setStatusCode(403);
         }
 
-        $devices   = $this->deviceModel->where('network_id', $networkId)->findAll();
-        $telemetry = NebulaService::getLighthousePeerTelemetry();
-        $activeIps = [];
-        foreach ($devices as $dev) {
-            if ((int) ($dev->active ?? 0) === 1 && ! empty($dev->ip_address)) {
-                $activeIps[] = (string) $dev->ip_address;
-            }
-        }
-        $reachable = NebulaService::probeReachableIps($activeIps);
-        $peers     = [];
-
-        foreach ($devices as $dev) {
-            $fp   = NebulaService::normalizeFingerprint((string) ($dev->public_key ?? ''));
-            $ip   = (string) ($dev->ip_address ?? '');
-            $peer = $telemetry['by_fp'][$fp] ?? $telemetry['by_ip'][$ip] ?? null;
-
-            $probedReachable = false;
-            $isConnected     = $peer ? (bool) ($peer['connected'] ?? false) : false;
-            if ($reachable !== null && (int) ($dev->active ?? 0) === 1) {
-                $probedReachable = isset($reachable[$ip]);
-                $isConnected     = $probedReachable;
-            }
-
-            if ($peer || $isConnected) {
-                $ts = $peer ? (int) ($peer['latest_handshake'] ?? 0) : 0;
-                if ($probedReachable) {
-                    $ts = max($ts, time());
-                }
-                if ($ts > 0) {
-                    $this->updateLastSeenFromHandshake($dev, $ts);
-                }
-                $peers[(string) $dev->public_key] = [
-                    'connected'      => $isConnected,
-                    'endpoint'       => $peer ? (string) ($peer['endpoint'] ?? '') : '',
-                    'last_seen_date' => $ts > 0 ? date('d/m/Y', $ts) : null,
-                    'last_seen_time' => $ts > 0 ? date('H:i', $ts) : null,
-                ];
-            }
-        }
+        $devices = $this->deviceModel->where('network_id', $networkId)->findAll();
+        $peers   = $this->peerStatusResolver->resolveForNetwork($devices);
 
         return $this->response->setJSON([
             'success'    => true,
@@ -1542,24 +1330,7 @@ class DeviceController extends BaseController
     // ---------------------------------------------------------------------
     protected function updateLastSeenFromHandshake($device, int $handshake): ?string
     {
-        if ($handshake <= 0) {
-            return $device->last_seen ?? null;
-        }
-
-        $lastSeen = date('Y-m-d H:i:s', $handshake);
-        $currentLastSeen = !empty($device->last_seen) ? strtotime($device->last_seen) : 0;
-
-        // Limitar escrituras en SQLite: actualizar solo cada 5 minutos (300s) y capturar excepciones
-        if (abs($handshake - $currentLastSeen) >= 300) {
-            try {
-                $this->deviceModel->update($device->id, ['last_seen' => $lastSeen]);
-                $device->last_seen = $lastSeen;
-            } catch (\Throwable $e) {
-                log_message('warning', 'Aviso no bloqueante: no se pudo persistir last_seen del nodo ' . $device->id . ' en SQLite: ' . $e->getMessage());
-            }
-        }
-
-        return $device->last_seen ?? $lastSeen;
+        return $this->peerStatusResolver->updateLastSeenFromHandshake($device, $handshake);
     }
 
     /**
@@ -1569,40 +1340,7 @@ class DeviceController extends BaseController
      */
     protected function resolveSigningContext(object $network, ?string $legacyGroups = null): array
     {
-        if (NebulaService::usesGlobalCa($network)) {
-            $globalCa = NebulaService::getGlobalCa();
-            if ($globalCa !== null) {
-                return [
-                    'ca_crt'    => $globalCa['crt'],
-                    'ca_key'    => $globalCa['key'],
-                    'mask'      => '/8',
-                    'groups'    => NebulaService::getNetworkGroupName((int) $network->id),
-                    'is_global' => true,
-                ];
-            }
-        } elseif (empty($network->nebula_ca_crt) && empty($network->nebula_ca_key)) {
-            $globalCa = NebulaService::getOrCreateGlobalCa();
-            return [
-                'ca_crt'    => $globalCa['crt'],
-                'ca_key'    => $globalCa['key'],
-                'mask'      => '/8',
-                'groups'    => NebulaService::getNetworkGroupName((int) $network->id),
-                'is_global' => true,
-            ];
-        }
-
-        $caKey = $this->networkModel->decryptCaKey((string) $network->nebula_ca_key);
-        if (empty($network->nebula_ca_crt) || $caKey === '') {
-            throw new \RuntimeException('La CA de Nebula de esta red no es válida o no se pudo descifrar.');
-        }
-
-        return [
-            'ca_crt'    => (string) $network->nebula_ca_crt,
-            'ca_key'    => $caKey,
-            'mask'      => '/24',
-            'groups'    => ($legacyGroups ?: 'devices'),
-            'is_global' => false,
-        ];
+        return NebulaService::resolveSigningContext($network, $legacyGroups, $this->networkModel);
     }
 
     /**
@@ -1610,30 +1348,7 @@ class DeviceController extends BaseController
      */
     protected function hasNetworkAccess(object $network, string $action = 'view'): bool
     {
-        $user = auth()->user();
-        if (! $user) {
-            return false;
-        }
-
-        if ($this->isSuperAdmin()) {
-            return true;
-        }
-
-        $hasPermission = $user->can('devices.*') || $user->can("devices.{$action}");
-        if (! $hasPermission) {
-            return false;
-        }
-
-        $userCompanyId = $this->currentCompanyId();
-        if ($userCompanyId === null || (int) ($network->company_id ?? 0) !== $userCompanyId) {
-            return false;
-        }
-
-        if ($this->isCompanyAdmin()) {
-            return true;
-        }
-
-        return (int) $network->owner_id === (int) $user->id;
+        return $this->tenantAccess()->canAccessNetworkDevices(auth()->user(), $network, $action);
     }
 
     /**
@@ -1641,22 +1356,6 @@ class DeviceController extends BaseController
      */
     protected function syncNetworkLighthouse(object $network): void
     {
-        if (empty($network->active)) {
-            return;
-        }
-
-        if (NebulaService::getGlobalCa() !== null) {
-            NebulaService::syncGlobalLighthouse();
-            return;
-        }
-
-        if (empty($network->nebula_ca_crt) || empty($network->nebula_ca_key)) {
-            return;
-        }
-
-        $caKey = $this->networkModel->decryptCaKey((string) $network->nebula_ca_key);
-        if ($caKey !== '') {
-            NebulaService::syncLocalLighthouse($network, $caKey);
-        }
+        NebulaService::syncLighthouse($network, $this->networkModel);
     }
 }

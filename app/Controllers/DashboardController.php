@@ -59,16 +59,11 @@ class DashboardController extends BaseController
                 $data['totalDevices']   = 0;
                 $data['recentNetworks'] = [];
             } else {
-                $userModel        = auth()->getProvider();
-                $db               = $userModel->db;
-                $usersTable       = $db->prefixTable('users');
-                $groupsUsersTable = $db->prefixTable('auth_groups_users');
-                $groupColumn      = $db->protectIdentifiers('group');
+                $userModel = auth()->getProvider();
+                $userModel->where('users.company_id', $companyId);
+                $this->tenantAccess()->excludeSuperAdmins($userModel);
 
-                $data['totalUsers'] = $userModel
-                    ->where('users.company_id', $companyId)
-                    ->where("{$usersTable}.id NOT IN (SELECT user_id FROM {$groupsUsersTable} WHERE {$groupColumn} = 'superadmin')", null, false)
-                    ->countAllResults();
+                $data['totalUsers'] = $userModel->countAllResults();
 
                 $data['totalNetworks'] = $networkModel->where('company_id', $companyId)->countAllResults();
                 $data['totalDevices']  = $deviceModel

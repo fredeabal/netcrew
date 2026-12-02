@@ -144,10 +144,7 @@ class NetworkController extends BaseController
             return redirect()->back()->withInput()->with('error', 'El propietario seleccionado no existe.');
         }
 
-        $ownerAllowed = $isSuperAdmin
-            ? ($owner->inGroup('superadmin') || (int) ($owner->company_id ?? 0) === $companyId)
-            : (! $owner->inGroup('superadmin') && (int) ($owner->company_id ?? 0) === $companyId);
-        if (! $ownerAllowed) {
+        if (! $this->tenantAccess()->canAssignOwnerToCompany($user, $owner, $companyId)) {
             return redirect()->back()->withInput()->with('error', 'El propietario seleccionado no pertenece a la empresa de la red.');
         }
 
@@ -155,11 +152,9 @@ class NetworkController extends BaseController
         $data['company_id'] = $companyId;
 
         // Validar cuota máxima de redes de la empresa
-        if ((int) ($company->max_networks ?? 0) > 0) {
-            $existingNetworksCount = $this->networkModel->where('company_id', $companyId)->countAllResults();
-            if ($existingNetworksCount >= (int) $company->max_networks) {
-                return redirect()->back()->withInput()->with('error', "La empresa ha alcanzado el límite máximo de redes ({$company->max_networks}).");
-            }
+        $quotaError = $this->tenantAccess()->checkNetworkQuota($company, $companyId);
+        if ($quotaError !== null) {
+            return redirect()->back()->withInput()->with('error', $quotaError);
         }
 
         // Forzar siempre a /24 y asegurar que termine en .0 (dirección de red base)
@@ -287,10 +282,10 @@ class NetworkController extends BaseController
             if (! $company || empty($company->active)) {
                 return redirect()->back()->withInput()->with('error', 'Debes seleccionar una empresa válida y activa.');
             }
-            if ($companyId !== $originalCompanyId && (int) ($company->max_networks ?? 0) > 0) {
-                $existingNetworksCount = $this->networkModel->where('company_id', $companyId)->countAllResults();
-                if ($existingNetworksCount >= (int) $company->max_networks) {
-                    return redirect()->back()->withInput()->with('error', "La empresa ha alcanzado el límite máximo de redes ({$company->max_networks}).");
+            if ($companyId !== $originalCompanyId) {
+                $quotaError = $this->tenantAccess()->checkNetworkQuota($company, $companyId);
+                if ($quotaError !== null) {
+                    return redirect()->back()->withInput()->with('error', $quotaError);
                 }
             }
             $data['company_id'] = $companyId;
@@ -308,10 +303,7 @@ class NetworkController extends BaseController
             if (! $owner) {
                 return redirect()->back()->withInput()->with('error', 'El propietario seleccionado no existe.');
             }
-            $ownerAllowed = $isSuperAdmin
-                ? ($owner->inGroup('superadmin') || (int) ($owner->company_id ?? 0) === $companyId)
-                : (! $owner->inGroup('superadmin') && (int) ($owner->company_id ?? 0) === $companyId);
-            if (! $ownerAllowed) {
+            if (! $this->tenantAccess()->canAssignOwnerToCompany(auth()->user(), $owner, $companyId)) {
                 return redirect()->back()->withInput()->with('error', 'El propietario seleccionado no pertenece a la empresa de la red.');
             }
             $data['owner_id'] = (int) $owner->id;
@@ -415,9 +407,7 @@ class NetworkController extends BaseController
         }
 
         service('settings')->forget('Nebula.blocklist_' . (int) $id);
-        if (NebulaService::getGlobalCa() !== null) {
-            NebulaService::syncGlobalLighthouse();
-        }
+        NebulaService::syncLighthouse();
         AuditLogModel::log('NETWORK_DELETE', "Eliminó la red '{$network->name}' ({$network->cidr})", null, null, $companyId);
 
         return redirect()->to('/networks')->with('message', 'Red eliminada y servidor sincronizado.');
@@ -556,52 +546,7 @@ class NetworkController extends BaseController
         }
 
         try {
-            if (NebulaService::usesGlobalCa($network)) {
-                $globalCa = NebulaService::getGlobalCa();
-                if ($globalCa === null) {
-                    return redirect()->to('/networks')->with('error', 'La CA global de Nebula no está configurada.');
-                }
-                $lighthouseIp = NebulaService::getGlobalLighthouseVpnIp() . '/8';
-                $cert         = NebulaService::signDeviceCert(
-                    $globalCa['crt'],
-                    $globalCa['key'],
-                    'netcrew-lighthouse-global',
-                    $lighthouseIp,
-                    'lighthouse'
-                );
-                $lhNetwork                = clone $network;
-                $lhNetwork->nebula_ca_crt = $globalCa['crt'];
-                $yaml                     = NebulaService::buildLighthouseConfig(
-                    $lhNetwork,
-                    $cert['crt'],
-                    $cert['key'],
-                    NebulaService::getAllBlocklists()
-                );
-            } else {
-                if (empty($network->nebula_ca_crt)) {
-                    return redirect()->to('/networks')->with('error', 'Esta red no tiene una CA de Nebula configurada.');
-                }
-
-                $caKey = $this->networkModel->decryptCaKey((string) $network->nebula_ca_key);
-                if ($caKey === '') {
-                    return redirect()->to('/networks')->with('error', 'No se pudo descifrar la CA de Nebula de esta red.');
-                }
-
-                $lighthouseIp = NebulaService::getLighthouseVpnIp($network->cidr) . '/24';
-                $cert         = NebulaService::signDeviceCert(
-                    $network->nebula_ca_crt,
-                    $caKey,
-                    'lighthouse-' . $network->id,
-                    $lighthouseIp,
-                    'lighthouse,devices'
-                );
-                $yaml = NebulaService::buildLighthouseConfig(
-                    $network,
-                    $cert['crt'],
-                    $cert['key'],
-                    NebulaService::getBlocklist((int) $network->id)
-                );
-            }
+            $yaml = NebulaService::generateLighthouseYamlForNetwork($network, $this->networkModel);
         } catch (\Throwable $e) {
             return redirect()->to('/networks')->with('error', 'Error generando configuración Lighthouse: ' . $e->getMessage());
         }

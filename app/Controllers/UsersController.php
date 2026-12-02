@@ -42,29 +42,11 @@ class UsersController extends BaseController
             ? (int) $rawCompanyId
             : null;
 
-        $db               = $this->usersModel->db;
-        $usersTable       = $db->prefixTable('users');
-        $identitiesTable  = $db->prefixTable('auth_identities');
-        $groupsUsersTable = $db->prefixTable('auth_groups_users');
-        $groupColumn      = $db->protectIdentifiers('group');
+        $db              = $this->usersModel->db;
+        $usersTable      = $db->prefixTable('users');
+        $identitiesTable = $db->prefixTable('auth_identities');
 
-        if ($isSuperAdmin) {
-            if ($selectedCompanyId !== null) {
-                $this->usersModel->where('users.company_id', $selectedCompanyId);
-            }
-        } else {
-            $currentCompanyId = $this->currentCompanyId();
-            if ($currentCompanyId === null) {
-                $this->usersModel->where('1 = 0', null, false);
-            } else {
-                $this->usersModel->where('users.company_id', $currentCompanyId);
-            }
-            $this->usersModel->where(
-                "{$usersTable}.id NOT IN (SELECT user_id FROM {$groupsUsersTable} WHERE {$groupColumn} = 'superadmin')",
-                null,
-                false
-            );
-        }
+        $this->tenantAccess()->scopeUsersForActor($this->usersModel, auth()->user(), $selectedCompanyId);
 
         if ($search) {
             $this->usersModel
@@ -520,121 +502,32 @@ class UsersController extends BaseController
     }
 
     // ---------------------------------------------------------------------
-    // Helpers de Control Jerárquico y Prevención de Escalada de Privilegios
+    // Helpers de Control Jerárquico (delegados a TenantAccess)
     // ---------------------------------------------------------------------
 
-    /**
-     * Nivel jerárquico numérico de cada grupo (mayor = mayor privilegio).
-     */
     protected function getGroupLevel(string $group): int
     {
-        return match ($group) {
-            'superadmin' => 100,
-            'supervisor' => 50,
-            default      => 10,
-        };
+        return $this->tenantAccess()->groupLevel($group);
     }
 
     /**
-     * Nivel jerárquico máximo del usuario según sus grupos asignados.
-     *
      * @param User|object|null $user
      */
     protected function getUserLevel($user): int
     {
-        if (! $user || ! method_exists($user, 'getGroups')) {
-            return 0;
-        }
-
-        $groups = $user->getGroups();
-        if (empty($groups)) {
-            return 10;
-        }
-
-        $max = 0;
-        foreach ($groups as $g) {
-            $level = $this->getGroupLevel((string) $g);
-            if ($level > $max) {
-                $max = $level;
-            }
-        }
-
-        return $max;
+        return $this->tenantAccess()->userLevel($user);
     }
 
-    /**
-     * Devuelve los grupos que el usuario autenticado tiene permitido asignar a otros.
-     * - superadmin: puede asignar cualquier grupo.
-     * - supervisor: solo puede asignar roles inferiores ('user' / roles base).
-     * - user: solo puede asignar roles de su mismo nivel base ('user').
-     * En NINGÚN caso un no-superadmin puede asignar 'superadmin' ni 'supervisor'.
-     */
     protected function getAssignableGroups(): array
     {
-        $currentUser = auth()->user();
-        if (! $currentUser) {
-            return [];
-        }
-
-        $allGroups = config('AuthGroups')->groups;
-
-        if ($currentUser->inGroup('superadmin')) {
-            return $allGroups;
-        }
-
-        $myLevel = $this->getUserLevel($currentUser);
-        $assignable = [];
-
-        foreach ($allGroups as $key => $data) {
-            $groupLevel = $this->getGroupLevel($key);
-            // Solo se permiten roles de nivel menor que el supervisor, o nivel base user
-            if ($myLevel >= 50 ? ($groupLevel < $myLevel) : ($groupLevel <= $myLevel)) {
-                $assignable[$key] = $data;
-            }
-        }
-
-        return $assignable;
+        return $this->tenantAccess()->assignableGroups(auth()->user(), config('AuthGroups')->groups);
     }
 
     /**
-     * Comprueba si el usuario autenticado tiene jerarquía suficiente para gestionar a otro usuario.
-     *
      * @param User|object|null $targetUser
      */
     protected function canManageUser($targetUser): bool
     {
-        $currentUser = auth()->user();
-        if (! $currentUser || ! $targetUser) {
-            return false;
-        }
-
-        // El superadmin puede gestionar a cualquier cuenta
-        if (method_exists($currentUser, 'inGroup') && $currentUser->inGroup('superadmin')) {
-            return true;
-        }
-
-        // Aislamiento estricto por empresa para usuarios no superadmin
-        $currentCompanyId = $this->currentCompanyId();
-        if ($currentCompanyId === null || (int) ($targetUser->company_id ?? 0) !== $currentCompanyId) {
-            return false;
-        }
-
-        $myLevel     = $this->getUserLevel($currentUser);
-        $targetLevel = $this->getUserLevel($targetUser);
-
-        // Nadie que no sea superadmin puede gestionar a un superadmin o a alguien de mayor nivel
-        if ($targetLevel >= 100 || $targetLevel > $myLevel) {
-            return false;
-        }
-
-        // Si tienen el mismo nivel y no es uno mismo, un no-superadmin no puede gestionar a su par
-        $targetId  = is_object($targetUser) ? ($targetUser->id ?? null) : null;
-        $currentId = is_object($currentUser) ? ($currentUser->id ?? null) : null;
-
-        if ($targetLevel === $myLevel && (int) $targetId !== (int) $currentId) {
-            return false;
-        }
-
-        return true;
+        return $this->tenantAccess()->canManageUser(auth()->user(), $targetUser);
     }
 }

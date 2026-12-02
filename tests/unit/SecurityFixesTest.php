@@ -164,12 +164,19 @@ final class SecurityFixesTest extends CIUnitTestCase
         ]);
 
         $appConfig  = new App();
-        $request    = new IncomingRequest($appConfig, new URI('http://example.com/connect/' . $token . '/download?platform=yml'), null, new UserAgent());
-        $response   = new Response($appConfig);
+        $httpReq    = new IncomingRequest($appConfig, new URI('http://example.com/connect/' . $token . '/download?platform=yml'), null, new UserAgent());
         $controller = new DeviceController();
-        $controller->initController($request, $response, Services::logger());
+        $controller->initController($httpReq, new Response($appConfig), Services::logger());
 
-        // First download succeeds and transitions used -> 2
+        // Plain HTTP outside localhost must be rejected with 403
+        $insecure = $controller->downloadShare($token);
+        $this->assertSame(403, $insecure->getStatusCode());
+
+        $httpsReq = new IncomingRequest($appConfig, new URI('https://example.com/connect/' . $token . '/download?platform=yml'), null, new UserAgent());
+        $httpsReq->setHeader('X-Forwarded-Proto', 'https');
+        $controller->initController($httpsReq, new Response($appConfig), Services::logger());
+
+        // First download over HTTPS succeeds and transitions used -> 2
         $first = $controller->downloadShare($token);
         $this->assertSame(200, $first->getStatusCode());
         $this->assertStringContainsString('DEV_KEY', (string) $first->getBody());

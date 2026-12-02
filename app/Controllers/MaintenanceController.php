@@ -9,40 +9,6 @@ use App\Models\DeviceModel;
 class MaintenanceController extends BaseController
 {
     // ---------------------------------------------------------------------
-    // Mostrar vista de Mantenimiento del Sistema
-    // ---------------------------------------------------------------------
-    public function maintenance()
-    {
-        $dbPath = config('Database')->default['database'];
-        $dbSize = file_exists($dbPath) ? (int) filesize($dbPath) : 0;
-
-        $sessionStats = $this->getDirStats(WRITEPATH . 'session');
-        $logsStats    = $this->getDirStats(WRITEPATH . 'logs');
-        $cacheStats   = $this->getDirStats(WRITEPATH . 'cache');
-
-        $isNebulaConfigured = NebulaService::isConfigured();
-
-        $data = [
-            'title' => 'Mantenimiento del Sistema',
-            'stats' => [
-                'dbSize'          => $this->formatBytes($dbSize),
-                'sessionCount'   => $sessionStats['count'],
-                'sessionSize'    => $this->formatBytes($sessionStats['size']),
-                'logsCount'      => $logsStats['count'],
-                'logsSize'       => $this->formatBytes($logsStats['size']),
-                'cacheCount'     => $cacheStats['count'],
-                'cacheSize'      => $this->formatBytes($cacheStats['size']),
-                'isWgConfigured' => $isNebulaConfigured,
-                'isWgUp'         => $isNebulaConfigured,
-            ],
-        ];
-
-        echo view('template/header', $data);
-        echo view('settings/maintenance', $data);
-        echo view('template/footer');
-    }
-
-    // ---------------------------------------------------------------------
     // Ejecutar todo el mantenimiento del sistema
     // ---------------------------------------------------------------------
     public function clearAll()
@@ -215,34 +181,6 @@ class MaintenanceController extends BaseController
     }
 
     // ---------------------------------------------------------------------
-    // Helper privado para contar y medir archivos de un directorio
-    // ---------------------------------------------------------------------
-    private function getDirStats($path): array
-    {
-        $path = rtrim($path, '/') . '/';
-        if (! is_dir($path)) {
-            return ['count' => 0, 'size' => 0];
-        }
-
-        $count = 0;
-        $size  = 0;
-        $files = glob($path . '*');
-
-        foreach ($files as $file) {
-            if (is_file($file)) {
-                $basename = basename($file);
-                if ($basename === 'index.html' || $basename === '.gitignore' || $basename === '.htaccess') {
-                    continue;
-                }
-                $count++;
-                $size += (int) filesize($file);
-            }
-        }
-
-        return ['count' => $count, 'size' => $size];
-    }
-
-    // ---------------------------------------------------------------------
     // Helper privado para vaciar archivos de un directorio
     // ---------------------------------------------------------------------
     private function cleanDirectory($path, bool $includeCurrentSession = false)
@@ -272,20 +210,5 @@ class MaintenanceController extends BaseController
         }
 
         return $count;
-    }
-
-    // ---------------------------------------------------------------------
-    // Helper privado para formatear bytes a formato legible
-    // ---------------------------------------------------------------------
-    private function formatBytes(int $bytes, int $precision = 1): string
-    {
-        if ($bytes <= 0) {
-            return '0 B';
-        }
-        $units = ['B', 'KB', 'MB', 'GB', 'TB'];
-        $pow   = (int) floor(log($bytes, 1024));
-        $pow   = min($pow, count($units) - 1);
-
-        return round($bytes / pow(1024, $pow), $precision) . ' ' . $units[$pow];
     }
 }

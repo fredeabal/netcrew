@@ -31,30 +31,11 @@ class SettingsController extends BaseController
                     $auditLogs  = [];
                     $auditPager = null;
                 } else {
-                    $builder = $auditModel->where('audit_logs.company_id', $companyId)
-                        ->orderBy('id', 'DESC');
-                    if (! empty($search)) {
-                        $builder->groupStart()
-                            ->like('username', $search)
-                            ->orLike('action', $search)
-                            ->orLike('description', $search)
-                            ->orLike('ip_address', $search)
-                            ->groupEnd();
-                    }
-                    $auditLogs  = $builder->paginate(25, 'audit');
+                    $auditLogs  = $auditModel->scopeForAudit($companyId, $search)->paginate(25, 'audit');
                     $auditPager = $auditModel->pager;
                 }
             } else {
-                $builder = $auditModel->orderBy('id', 'DESC');
-                if (! empty($search)) {
-                    $builder->groupStart()
-                        ->like('username', $search)
-                        ->orLike('action', $search)
-                        ->orLike('description', $search)
-                        ->orLike('ip_address', $search)
-                        ->groupEnd();
-                }
-                $auditLogs  = $builder->paginate(25, 'audit');
+                $auditLogs  = $auditModel->scopeForAudit(null, $search)->paginate(25, 'audit');
                 $auditPager = $auditModel->pager;
             }
 
@@ -93,18 +74,7 @@ class SettingsController extends BaseController
         // 3. Auditoría
         $auditModel = new AuditLogModel();
         $search     = $this->request->getGet('q');
-        $builder    = $auditModel->orderBy('id', 'DESC');
-
-        if (! empty($search)) {
-            $builder->groupStart()
-                ->like('username', $search)
-                ->orLike('action', $search)
-                ->orLike('description', $search)
-                ->orLike('ip_address', $search)
-                ->groupEnd();
-        }
-
-        $auditLogs  = $builder->paginate(25, 'audit');
+        $auditLogs  = $auditModel->scopeForAudit(null, $search)->paginate(25, 'audit');
         $auditPager = $auditModel->pager;
 
         $data = [

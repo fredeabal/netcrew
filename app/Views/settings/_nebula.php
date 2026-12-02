@@ -90,20 +90,20 @@
                 <input type="text" class="form-control" id="nebula_ssh_user" name="nebula_ssh_user" value="<?= esc(old('nebula_ssh_user', $nebula_ssh_user ?? '')) ?>" placeholder="root">
               </div>
 
-              <div class="col-12 col-md-4">
+              <div class="col-12 col-md-6">
                 <label for="nebula_ssh_auth_type" class="form-label fw-semibold">Autenticación SSH</label>
                 <select class="select2 form-control custom-select" id="nebula_ssh_auth_type" name="nebula_ssh_auth_type" style="width: 100%">
                   <option value="password" <?= old('nebula_ssh_auth_type', $nebula_ssh_auth_type ?? 'password') === 'password' ? 'selected' : '' ?>>Contraseña</option>
                   <option value="key" <?= old('nebula_ssh_auth_type', $nebula_ssh_auth_type ?? 'password') === 'key' ? 'selected' : '' ?>>Llave Privada</option>
                 </select>
               </div>
-              <div class="col-12 col-md-4">
+              <div class="col-12 col-md-6">
                 <label for="nebula_ssh_password" class="form-label fw-semibold">Contraseña SSH</label>
                 <input type="password" class="form-control" id="nebula_ssh_password" name="nebula_ssh_password" value="<?= esc($nebula_ssh_password ?? '') ?>" autocomplete="new-password">
               </div>
-              <div class="col-12 col-md-4">
-                <label for="nebula_ssh_private_key" class="form-label fw-semibold">Llave Privada SSH</label>
-                <textarea class="form-control" id="nebula_ssh_private_key" name="nebula_ssh_private_key" rows="2" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"><?= esc($nebula_ssh_private_key ?? '') ?></textarea>
+              <div class="col-12">
+                <label for="nebula_ssh_private_key" class="form-label fw-semibold">Llave Privada SSH <span class="text-muted fw-normal">(opcional)</span></label>
+                <textarea class="form-control font-monospace" id="nebula_ssh_private_key" name="nebula_ssh_private_key" rows="3" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"><?= esc($nebula_ssh_private_key ?? '') ?></textarea>
               </div>
             </div>
           </div>

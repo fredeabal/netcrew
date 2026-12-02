@@ -26,6 +26,29 @@ class AuditLogModel extends Model
     protected $useTimestamps = false;
 
     /**
+     * Filtra registros de auditoría por empresa (opcional) y término de búsqueda.
+     */
+    public function scopeForAudit(?int $companyId = null, ?string $search = null): self
+    {
+        if ($companyId !== null) {
+            $this->where('audit_logs.company_id', $companyId);
+        }
+
+        $this->orderBy('id', 'DESC');
+
+        if ($search !== null && $search !== '') {
+            $this->groupStart()
+                ->like('username', $search)
+                ->orLike('action', $search)
+                ->orLike('description', $search)
+                ->orLike('ip_address', $search)
+                ->groupEnd();
+        }
+
+        return $this;
+    }
+
+    /**
      * Helper estático para registrar un log de auditoría fácilmente
      */
     public static function log(string $action, string $description = '', ?int $userId = null, ?string $username = null, ?int $companyId = null): void

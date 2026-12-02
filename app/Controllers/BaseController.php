@@ -2,7 +2,7 @@
 
 namespace App\Controllers;
 
-use App\Models\CompanyModel;
+use App\Libraries\TenantAccess;
 use CodeIgniter\Controller;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -13,6 +13,8 @@ use Psr\Log\LoggerInterface;
  */
 abstract class BaseController extends Controller
 {
+    private ?TenantAccess $tenantAccessInstance = null;
+
     /**
      * @return void
      */
@@ -21,14 +23,21 @@ abstract class BaseController extends Controller
         parent::initController($request, $response, $logger);
     }
 
+    protected function tenantAccess(): TenantAccess
+    {
+        if ($this->tenantAccessInstance === null) {
+            $this->tenantAccessInstance = new TenantAccess();
+        }
+
+        return $this->tenantAccessInstance;
+    }
+
     /**
      * Indica si el usuario autenticado es Superadministrador global de la plataforma.
      */
     protected function isSuperAdmin(): bool
     {
-        $user = auth()->user();
-
-        return $user !== null && $user->inGroup('superadmin');
+        return $this->tenantAccess()->isSuperAdmin(auth()->user());
     }
 
     /**
@@ -36,9 +45,7 @@ abstract class BaseController extends Controller
      */
     protected function isCompanyAdmin(): bool
     {
-        $user = auth()->user();
-
-        return $user !== null && $user->inGroup('supervisor');
+        return $this->tenantAccess()->isCompanyAdmin(auth()->user());
     }
 
     /**
@@ -46,12 +53,7 @@ abstract class BaseController extends Controller
      */
     protected function currentCompanyId(): ?int
     {
-        $user = auth()->user();
-        if (! $user || empty($user->company_id)) {
-            return null;
-        }
-
-        return (int) $user->company_id;
+        return $this->tenantAccess()->companyId(auth()->user());
     }
 
     /**
@@ -59,40 +61,14 @@ abstract class BaseController extends Controller
      */
     protected function currentCompany(): ?object
     {
-        $companyId = $this->currentCompanyId();
-        if ($companyId === null) {
-            return null;
-        }
-
-        return (new CompanyModel())->find($companyId);
+        return $this->tenantAccess()->companyFor(auth()->user());
     }
 
     /**
      * Comprueba si el usuario autenticado puede acceder a una red concreta.
-     * - superadmin: acceso total.
-     * - supervisor (Admin de Empresa): acceso a todas las redes de su empresa.
-     * - user: acceso solo a sus propias redes dentro de su empresa.
      */
     protected function canAccessNetwork(object $network): bool
     {
-        $user = auth()->user();
-        if (! $user) {
-            return false;
-        }
-
-        if ($this->isSuperAdmin()) {
-            return true;
-        }
-
-        $userCompanyId = $this->currentCompanyId();
-        if ($userCompanyId === null || (int) ($network->company_id ?? 0) !== $userCompanyId) {
-            return false;
-        }
-
-        if ($this->isCompanyAdmin()) {
-            return true;
-        }
-
-        return (int) $network->owner_id === (int) $user->id;
+        return $this->tenantAccess()->canAccessNetwork(auth()->user(), $network);
     }
 }

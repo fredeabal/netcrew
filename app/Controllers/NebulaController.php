@@ -8,58 +8,6 @@ use App\Models\AuditLogModel;
 class NebulaController extends BaseController
 {
     /**
-     * Muestra el formulario de ajustes globales de Nebula (Lighthouse P2P).
-     */
-    public function index()
-    {
-        $settings = service('settings');
-        $resolved = NebulaService::resolveLighthouseEndpoint();
-
-        $hasValidPass = false;
-        $encPass      = $settings->get('Nebula.sshPassword');
-        if (!empty($encPass)) {
-            try {
-                \Config\Services::encrypter()->decrypt(base64_decode($encPass));
-                $hasValidPass = true;
-            } catch (\Throwable $e) {
-                $hasValidPass = false;
-            }
-        }
-
-        $hasValidKey = false;
-        $encKey      = $settings->get('Nebula.sshPrivateKey');
-        if (!empty($encKey)) {
-            try {
-                \Config\Services::encrypter()->decrypt(base64_decode($encKey));
-                $hasValidKey = true;
-            } catch (\Throwable $e) {
-                $hasValidKey = false;
-            }
-        }
-
-        $data = [
-            'title'                  => 'Ajustes Globales Nebula (P2P)',
-            'nebula_lighthouse_host' => $settings->get('Nebula.lighthouseHost') ?? '',
-            'nebula_lighthouse_port' => $settings->get('Nebula.lighthousePort') ?: NebulaService::DEFAULT_PORT,
-            'nebula_relay_enabled'   => $settings->get('Nebula.relayEnabled') ?? 1,
-            'nebula_cipher'          => $settings->get('Nebula.cipher') ?: 'aes',
-            'nebula_restricted_cidrs'=> $settings->get('Nebula.restrictedCidrs') ?? '',
-            'nebula_ssh_host'        => $settings->get('Nebula.sshHost') ?? '',
-            'nebula_ssh_port'        => $settings->get('Nebula.sshPort') ?: 22,
-            'nebula_ssh_user'        => $settings->get('Nebula.sshUser') ?? '',
-            'nebula_ssh_auth_type'   => $settings->get('Nebula.sshAuthType') ?: 'password',
-            'nebula_ssh_password'    => $hasValidPass ? '********' : '',
-            'nebula_ssh_private_key' => $hasValidKey ? '********' : '',
-            'resolved_endpoint'      => $resolved,
-            'binary_status'          => NebulaService::testAvailability(),
-        ];
-
-        echo view('template/header', $data);
-        echo view('settings/nebula', $data);
-        echo view('template/footer');
-    }
-
-    /**
      * Guarda los ajustes globales de Nebula.
      */
     public function update()
@@ -115,18 +63,7 @@ class NebulaController extends BaseController
 
         AuditLogModel::log('SETTINGS_NEBULA_UPDATE', "Actualizó ajustes globales de Nebula (Lighthouse: {$host}:{$port}, Relay: {$relayEnabled}, Cipher: {$cipher})");
 
-        if (NebulaService::getGlobalCa() !== null) {
-            NebulaService::syncGlobalLighthouse();
-        } else {
-            $netModel  = new \App\Models\NetworkModel();
-            $activeNet = $netModel->where('active', 1)->orderBy('id', 'ASC')->first();
-            if ($activeNet) {
-                $caKey = $netModel->decryptCaKey((string) ($activeNet->nebula_ca_key ?? ''));
-                if ($caKey !== '') {
-                    NebulaService::syncLocalLighthouse($activeNet, $caKey);
-                }
-            }
-        }
+        NebulaService::syncLighthouse();
 
         return redirect()->to('/settings?tab=nebula')->with('success', 'Ajustes de Nebula guardados correctamente.');
     }

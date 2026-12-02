@@ -362,6 +362,12 @@ code,
     width: 100%;
 }
 
+@media (min-width: 768px) {
+    .search-form-responsive {
+        width: 280px;
+    }
+}
+
 /* =============================================
    Light Theme Overrides
    ============================================= */

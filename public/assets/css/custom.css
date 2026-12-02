@@ -526,6 +526,15 @@ body .select2-container {
     color: #a8b6c2 !important;
 }
 
+/* Color sutil tipo placeholder para el filtro de empresas en listados */
+[data-bs-theme="light"] .company-filter-select .select2-container--default .select2-selection--single .select2-selection__rendered {
+    color: var(--bs-secondary-color) !important;
+}
+
+[data-bs-theme="dark"] .company-filter-select .select2-container--default .select2-selection--single .select2-selection__rendered {
+    color: #8c9ca6 !important;
+}
+
 [data-bs-theme="dark"] .select2-dropdown {
     background-color: #121a1f !important;
     border: 1px solid #1a262d !important;

@@ -34,7 +34,7 @@
             <div class="card-body">
                 <div class="d-flex flex-wrap flex-md-nowrap align-items-center mb-4 gap-3">
                     <?php if (!empty($isSuperAdmin) && !empty($companies)): ?>
-                    <form method="get" action="<?= site_url('users') ?>" class="d-flex align-items-center gap-2 flex-shrink-0" style="min-width: 220px;">
+                    <form method="get" action="<?= site_url('users') ?>" class="d-flex align-items-center gap-2 flex-shrink-0 company-filter-select" style="min-width: 220px;">
                         <?php if (!empty($search)): ?>
                             <input type="hidden" name="q" value="<?= esc($search) ?>">
                         <?php endif; ?>

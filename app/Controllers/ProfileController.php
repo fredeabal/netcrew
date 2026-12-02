@@ -180,4 +180,30 @@ class ProfileController extends BaseController
 
         return redirect()->to('profile')->with('message', 'Perfil actualizado.');
     }
+
+    // ---------------------------------------------------------------------
+    // Actualiza únicamente la preferencia de tema (AJAX desde el header)
+    // ---------------------------------------------------------------------
+    public function updateTheme()
+    {
+        $user = auth()->user();
+        if (!$user) {
+            return $this->response->setStatusCode(401)->setJSON(['ok' => false, 'error' => 'Sesión expirada.']);
+        }
+
+        $theme = (string) $this->request->getPost('theme');
+        if (!in_array($theme, ['light', 'dark', 'system'], true)) {
+            return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'error' => 'Tema inválido.']);
+        }
+
+        try {
+            $db = \Config\Database::connect();
+            $db->table('users')->where('id', $user->id)->update(['theme' => $theme]);
+        } catch (\Throwable $e) {
+            log_message('error', '[ProfileThemeUpdate] ' . $e->getMessage());
+            return $this->response->setStatusCode(500)->setJSON(['ok' => false, 'error' => 'No se pudo guardar el tema.']);
+        }
+
+        return $this->response->setJSON(['ok' => true, 'theme' => $theme]);
+    }
 }

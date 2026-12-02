@@ -1864,3 +1864,28 @@ a.net-name:hover {
     height: 210px;
     display: block;
 }
+
+/* =============================================
+   SELECTOR DE TEMA EN HEADER Y COLOR-SCHEME
+   ============================================= */
+:root {
+    color-scheme: light dark;
+}
+
+:root[data-bs-theme="dark"] {
+    color-scheme: dark;
+}
+
+:root[data-bs-theme="light"] {
+    color-scheme: light;
+}
+
+[data-bs-theme="dark"] .dark-layout,
+[data-bs-theme="light"] .light-layout {
+    display: none !important;
+}
+
+[data-bs-theme="dark"] .light-layout,
+[data-bs-theme="light"] .dark-layout {
+    display: flex !important;
+}

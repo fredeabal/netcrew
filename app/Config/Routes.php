@@ -13,6 +13,7 @@ $routes->group('', ['filter' => ['session', 'company-active']], static function 
     // Perfil
     $routes->get('profile', 'ProfileController::index');
     $routes->post('profile/update', 'ProfileController::update');
+    $routes->post('profile/theme', 'ProfileController::updateTheme');
 
     // Guía
     $routes->get('guide', 'GuideController::index');

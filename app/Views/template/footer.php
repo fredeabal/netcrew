@@ -32,18 +32,99 @@
   });
 </script>
 
-  <!-- Persistencia de tema en localStorage -->
+  <!-- Persistencia de tema en localStorage y BD -->
   <script {csp-script-nonce}>
-    document.querySelectorAll('.dark-layout').forEach(function(el) {
-      el.addEventListener('click', function() {
-        localStorage.setItem('theme', 'dark');
+    (function() {
+      var themeEndpoint = '<?= base_url('profile/theme') ?>';
+      var csrfHeader = '<?= esc(csrf_header(), 'js') ?>';
+      var csrfHash = '<?= esc(csrf_hash(), 'js') ?>';
+
+      function syncThemeMeta(theme, isSystem) {
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) {
+          meta.setAttribute('content', isSystem ? 'light dark' : theme);
+        }
+      }
+
+      function applyTheme(theme, persist) {
+        if (theme !== 'dark' && theme !== 'light') return;
+        document.documentElement.setAttribute('data-bs-theme', theme);
+        document.querySelectorAll('.dark-logo').forEach(function(el) {
+          el.style.display = theme === 'dark' ? 'none' : 'flex';
+        });
+        document.querySelectorAll('.light-logo').forEach(function(el) {
+          el.style.display = theme === 'dark' ? 'flex' : 'none';
+        });
+
+        if (persist) {
+          syncThemeMeta(theme, false);
+          try { localStorage.setItem('theme', theme); } catch (e) {}
+
+          var profileThemeSelect = document.getElementById('theme');
+          if (profileThemeSelect && profileThemeSelect.tagName === 'SELECT') {
+            profileThemeSelect.value = theme;
+            if (typeof jQuery !== 'undefined' && jQuery(profileThemeSelect).hasClass('select2-hidden-accessible')) {
+              jQuery(profileThemeSelect).trigger('change.select2');
+            }
+          }
+
+          var headers = {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            'X-Requested-With': 'XMLHttpRequest'
+          };
+          headers[csrfHeader] = csrfHash;
+
+          fetch(themeEndpoint, {
+            method: 'POST',
+            headers: headers,
+            body: 'theme=' + encodeURIComponent(theme),
+            credentials: 'same-origin',
+            keepalive: true
+          }).catch(function() {});
+        }
+      }
+
+      // Sincronizar meta color-scheme con el estado inicial
+      var initialTheme = document.documentElement.getAttribute('data-bs-theme') || 'light';
+      var hasManualTheme = false;
+      try { hasManualTheme = !!localStorage.getItem('theme'); } catch (e) {}
+      syncThemeMeta(initialTheme, !hasManualTheme);
+
+      document.querySelectorAll('.dark-layout').forEach(function(el) {
+        el.addEventListener('click', function() {
+          applyTheme('dark', true);
+        });
       });
-    });
-    document.querySelectorAll('.light-layout').forEach(function(el) {
-      el.addEventListener('click', function() {
-        localStorage.setItem('theme', 'light');
+      document.querySelectorAll('.light-layout').forEach(function(el) {
+        el.addEventListener('click', function() {
+          applyTheme('light', true);
+        });
       });
-    });
+
+      // Sincronizar cambios de tema realizados en otras pestañas
+      window.addEventListener('storage', function(e) {
+        if (e.key !== 'theme') return;
+        if (e.newValue === 'dark' || e.newValue === 'light') {
+          syncThemeMeta(e.newValue, false);
+          applyTheme(e.newValue, false);
+        } else {
+          var sysTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          syncThemeMeta(sysTheme, true);
+          applyTheme(sysTheme, false);
+        }
+      });
+
+      // Si el sistema cambia de tema y el usuario sigue la preferencia del sistema
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function(e) {
+        var saved = null;
+        try { saved = localStorage.getItem('theme'); } catch (err) {}
+        if (!saved) {
+          var theme = e.matches ? 'dark' : 'light';
+          syncThemeMeta(theme, true);
+          applyTheme(theme, false);
+        }
+      });
+    })();
 
     // Auto-dismiss standard alerts
     setTimeout(function() {
@@ -125,14 +206,6 @@
             }
           });
         }
-      }
-    });
-
-    // Si el sistema cambia de tema y el usuario no ha elegido manualmente, seguir al sistema
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function(e) {
-      if (!localStorage.getItem('theme')) {
-        var theme = e.matches ? 'dark' : 'light';
-        document.documentElement.setAttribute('data-bs-theme', theme);
       }
     });
 

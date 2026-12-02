@@ -243,6 +243,10 @@ $timeAgoView = static function (?int $ts, int $ref): string {
      CONFIGURADOR AUTOMÁTICO POR PLATAFORMA (SELECT + COMANDO)
      ===================================================================== -->
 <?php if (!empty($device->active) && !empty($network->active)): ?>
+<?php
+  $clientConfig    = config('NetCrewClient');
+  $clientDownloads = $clientConfig->downloads;
+?>
 <div class="row">
   <div class="col-12">
     <div class="card mb-4 install-client-card">
@@ -283,23 +287,42 @@ $timeAgoView = static function (?int $ts, int $ref): string {
           <div class="d-flex flex-column gap-2 small text-muted">
             <div class="d-flex align-items-start gap-2">
               <span class="install-step-badge bg-primary-subtle text-primary">1</span>
-              <span>Descarga e instala <a href="https://github.com/fredeabal/netcrew-app/releases" target="_blank" rel="noopener" class="text-primary text-decoration-none fw-semibold">NetCrew Client <i class="ti ti-external-link fs-2"></i></a> en tu equipo.</span>
+              <span>
+                Descarga e instala <a href="<?= esc($clientConfig->latestReleaseUrl, 'attr') ?>" target="_blank" rel="noopener" class="text-primary text-decoration-none fw-semibold">NetCrew Client <i class="ti ti-external-link fs-2"></i></a> en tu equipo:
+                <span class="d-inline-flex flex-wrap gap-1 ms-1 align-middle">
+                  <a href="<?= esc($clientDownloads['macos_dmg'], 'attr') ?>" class="badge bg-body-secondary text-body text-decoration-none border">macOS (.dmg)</a>
+                  <a href="<?= esc($clientDownloads['windows_exe'], 'attr') ?>" class="badge bg-body-secondary text-body text-decoration-none border">Windows (.exe)</a>
+                  <a href="<?= esc($clientDownloads['windows_msi'], 'attr') ?>" class="badge bg-body-secondary text-body text-decoration-none border">Windows (.msi)</a>
+                  <a href="<?= esc($clientDownloads['linux_deb'], 'attr') ?>" class="badge bg-body-secondary text-body text-decoration-none border">Linux (.deb)</a>
+                  <a href="<?= esc($clientDownloads['linux_appimage'], 'attr') ?>" class="badge bg-body-secondary text-body text-decoration-none border">AppImage</a>
+                  <a href="<?= esc($clientDownloads['linux_rpm'], 'attr') ?>" class="badge bg-body-secondary text-body text-decoration-none border">Linux (.rpm)</a>
+                  <a href="<?= esc($clientDownloads['sha256sums'], 'attr') ?>" target="_blank" rel="noopener" class="badge bg-body-secondary text-muted text-decoration-none border">SHA-256</a>
+                </span>
+              </span>
             </div>
             <div class="d-flex align-items-start gap-2">
               <span class="install-step-badge bg-primary-subtle text-primary">2</span>
-              <span>Pulsa <strong>Descargar .yml</strong> o <strong>Generar</strong> para copiar un enlace temporal (válido 60 min).</span>
+              <span>Pulsa <strong>Generar</strong> para obtener un enlace temporal (válido 60 min) o <strong>Descargar .yml</strong>.</span>
             </div>
             <div class="d-flex align-items-start gap-2">
               <span class="install-step-badge bg-primary-subtle text-primary">3</span>
-              <span>Abre <strong>NetCrew Client</strong>, importa el archivo <code>.yml</code> o pega el enlace y pulsa <strong>Conectar</strong>.</span>
+              <span>Pulsa <strong>Abrir en NetCrew Client</strong> (1 clic) o importa el archivo <code>.yml</code> / enlace en la app y pulsa <strong>Conectar</strong>.</span>
             </div>
           </div>
-          <div id="desktopShareLinkRow" class="input-group input-group-sm mt-3 d-none">
-            <input type="text" id="desktopShareUrlInput" class="form-control net-mono small" readonly aria-label="Enlace temporal para NetCrew Client">
-            <button type="button" id="btnCopyDesktopShareUrl" class="btn btn-outline-primary d-inline-flex align-items-center gap-1">
-              <i class="ti ti-copy" aria-hidden="true"></i>
-              <span>Copiar</span>
-            </button>
+          <div id="desktopShareLinkRow" class="mt-3 d-none">
+            <div class="d-flex flex-wrap gap-2 mb-2">
+              <a id="lnkOpenDesktopDeepLink" href="#" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-semibold">
+                <i class="ti ti-plug-connected" aria-hidden="true"></i>
+                <span>Abrir en NetCrew Client</span>
+              </a>
+            </div>
+            <div class="input-group input-group-sm">
+              <input type="text" id="desktopShareUrlInput" class="form-control net-mono small" readonly aria-label="Enlace temporal para NetCrew Client">
+              <button type="button" id="btnCopyDesktopShareUrl" class="btn btn-outline-primary d-inline-flex align-items-center gap-1">
+                <i class="ti ti-copy" aria-hidden="true"></i>
+                <span>Copiar</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -327,15 +350,15 @@ $timeAgoView = static function (?int $ts, int $ref): string {
           <div class="d-flex flex-column gap-2 small text-muted">
             <div class="d-flex align-items-start gap-2">
               <span class="install-step-badge bg-primary-subtle text-primary">1</span>
-              <span>Instala la app gratuita <strong>Nebula</strong> desde App Store o Google Play.</span>
+              <span><strong>Android:</strong> instala <a href="<?= esc($clientDownloads['android_apk'], 'attr') ?>" class="text-primary text-decoration-none fw-semibold">NetCrew Client (.apk)</a>. <strong>iOS:</strong> instala la app gratuita <strong>Nebula</strong> desde App Store.</span>
             </div>
             <div class="d-flex align-items-start gap-2">
               <span class="install-step-badge bg-primary-subtle text-primary">2</span>
-              <span>Pulsa <strong>Generar QR</strong> y escanéalo con la cámara de tu móvil para abrir el enlace temporal de descarga (válido 60 min, un solo uso).</span>
+              <span>Pulsa <strong>Generar QR</strong> y escanéalo con la cámara de tu móvil para abrir el enlace temporal de conexión (válido 60 min, un solo uso).</span>
             </div>
             <div class="d-flex align-items-start gap-2">
               <span class="install-step-badge bg-primary-subtle text-primary">3</span>
-              <span>Descarga el archivo <code>.yml</code> en tu teléfono e impórtalo en la app de Nebula.</span>
+              <span>En Android pulsa <strong>Abrir en NetCrew Client</strong>; en iOS descarga el archivo <code>.yml</code> e impórtalo en Nebula.</span>
             </div>
           </div>
         </div>
@@ -383,6 +406,7 @@ document.addEventListener('DOMContentLoaded', function() {
   const desktopShareLinkRow = document.getElementById('desktopShareLinkRow');
   const desktopShareUrlInput = document.getElementById('desktopShareUrlInput');
   const btnCopyDesktopShareUrl = document.getElementById('btnCopyDesktopShareUrl');
+  const lnkOpenDesktopDeepLink = document.getElementById('lnkOpenDesktopDeepLink');
   const cmdBox = document.getElementById('installCommandBox');
   const mobBox = document.getElementById('installMobileBox');
   const cmdPreview = document.getElementById('installCommandPreview');
@@ -401,6 +425,7 @@ document.addEventListener('DOMContentLoaded', function() {
   const baseDownload = <?= json_encode(site_url('devices/download/' . $device->id)) ?>;
   let activeToken = null;
   let activeShareUrl = null;
+  let activeDeepLink = null;
   let lastCopyMessage = '';
   const copyTimers = new WeakMap();
 
@@ -558,6 +583,9 @@ document.addEventListener('DOMContentLoaded', function() {
       lnkDl.href = baseDownload + '?platform=yml';
       if (activeShareUrl && desktopShareLinkRow && desktopShareUrlInput) {
         desktopShareUrlInput.value = activeShareUrl;
+        if (lnkOpenDesktopDeepLink && activeDeepLink) {
+          lnkOpenDesktopDeepLink.href = activeDeepLink;
+        }
         desktopShareLinkRow.classList.remove('d-none');
       }
       return;
@@ -635,6 +663,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         activeToken = data.token;
         activeShareUrl = data.share_url || `${baseConnect}/${activeToken}`;
+        activeDeepLink = data.deep_link || `netcrew://connect/${encodeURIComponent(activeToken)}`;
 
         if (selectEl.value === 'mobile') {
           renderMobileQr(activeShareUrl, true);
@@ -644,6 +673,9 @@ document.addEventListener('DOMContentLoaded', function() {
         if (selectEl.value === 'desktop') {
           if (desktopShareUrlInput && desktopShareLinkRow) {
             desktopShareUrlInput.value = activeShareUrl;
+            if (lnkOpenDesktopDeepLink) {
+              lnkOpenDesktopDeepLink.href = activeDeepLink;
+            }
             desktopShareLinkRow.classList.remove('d-none');
           }
           if (navigator.clipboard && navigator.clipboard.writeText) {

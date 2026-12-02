@@ -23,9 +23,9 @@
     
     if (dbTheme === 'dark' || dbTheme === 'light') {
         theme = dbTheme;
-        localStorage.setItem('theme', dbTheme);
+        try { localStorage.setItem('theme', dbTheme); } catch (e) {}
     } else {
-        localStorage.removeItem('theme');
+        try { localStorage.removeItem('theme'); } catch (e) {}
         theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     }
     
@@ -38,6 +38,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="X-UA-Compatible" content="IE=edge" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
   <meta name="description" content="NetCrew - Plataforma avanzada de administración de redes VPN privadas. Gestión intuitiva de nodos, certificados y seguridad corporativa." />
   <meta name="keywords" content="NetCrew, VPN, P2P, Mesh, Gestión de Redes, Seguridad Corporativa, Control de Nodos" />
   <meta name="author" content="NetCrew" />
@@ -96,10 +97,16 @@
             </div>
             <div class="d-flex align-items-center justify-content-end ms-auto" id="navbarNav">
               <div class="d-flex align-items-center justify-content-between">
-                <ul class="navbar-nav flex-row ms-auto align-items-center justify-content-center">
-                  <!-- ------------------------------- -->
-                  <!-- end language Dropdown -->
-                  <!-- ------------------------------- -->
+                <ul class="navbar-nav flex-row ms-auto align-items-center justify-content-center gap-2">
+                  <!-- Selector de tema claro / oscuro -->
+                  <li class="nav-item nav-icon-hover-bg rounded-circle">
+                    <button type="button" class="nav-link dark-layout btn border-0 bg-transparent shadow-none" title="Modo oscuro" aria-label="Cambiar a modo oscuro">
+                      <i class="ti ti-moon fs-6"></i>
+                    </button>
+                    <button type="button" class="nav-link light-layout btn border-0 bg-transparent shadow-none" title="Modo claro" aria-label="Cambiar a modo claro">
+                      <i class="ti ti-sun fs-6"></i>
+                    </button>
+                  </li>
 
                   <!-- ------------------------------- -->
                   <!-- start profile Dropdown -->

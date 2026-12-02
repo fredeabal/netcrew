@@ -885,12 +885,15 @@ class DeviceController extends BaseController
         $auditCompanyId = ((int) ($network->company_id ?? 0)) ?: null;
         AuditLogModel::log('DEVICE_SHARE_LINK', "Generó enlace temporal compartido para el nodo '{$device->name}' (ID: {$id}) en red ID: {$network->id}", null, null, $auditCompanyId);
 
-        $shareUrl = site_url('connect/' . $token);
+        $clientConfig = config('NetCrewClient');
+        $shareUrl     = $this->buildProvisioningUrl('connect/' . $token);
+        $deepLinkUrl  = $clientConfig->buildDeepLink($token, $shareUrl);
 
         return $this->response->setJSON([
             'success'   => true,
             'token'     => $token,
             'share_url' => $shareUrl,
+            'deep_link' => $deepLinkUrl,
             'expires'   => '60 minutos',
         ]);
     }
@@ -1086,6 +1089,10 @@ class DeviceController extends BaseController
     // ---------------------------------------------------------------------
     public function connectShare($token)
     {
+        if (!$this->isSecureProvisioningRequest()) {
+            return redirect()->to($this->buildProvisioningUrl('connect/' . $token), 301);
+        }
+
         // 1. Detección de bots y rastreadores de vista previa para evitar que consuman o filtren el secreto
         $userAgent = (string) $this->request->getUserAgent();
         if (preg_match('/(facebookexternalhit|Twitterbot|Slackbot|TelegramBot|WhatsApp|Discordbot|SkypeUriPreview|Google-Read-Aloud|meta-externalagent)/i', $userAgent)) {
@@ -1151,11 +1158,19 @@ class DeviceController extends BaseController
             ]);
         }
 
+        $clientConfig = config('NetCrewClient');
+        $shareUrl     = $this->buildProvisioningUrl('connect/' . $token);
+        $deepLinkUrl  = $clientConfig->buildDeepLink($token, $shareUrl);
+
         $data = [
-            'token'   => $token,
-            'device'  => $device,
-            'network' => $network,
-            'config'  => $configString,
+            'token'        => $token,
+            'device'       => $device,
+            'network'      => $network,
+            'config'       => $configString,
+            'shareUrl'     => $shareUrl,
+            'deepLinkUrl'  => $deepLinkUrl,
+            'downloadUrl'  => $this->buildProvisioningUrl('connect/' . $token . '/download'),
+            'clientConfig' => $clientConfig,
         ];
 
         // Añadir cabeceras para prevenir almacenamiento en caché o indexación
@@ -1172,6 +1187,13 @@ class DeviceController extends BaseController
     // ---------------------------------------------------------------------
     public function downloadShare($token)
     {
+        if (!$this->isSecureProvisioningRequest()) {
+            return $this->response
+                ->setStatusCode(403)
+                ->setHeader('Content-Type', 'text/plain; charset=utf-8')
+                ->setBody('HTTPS es obligatorio para descargar perfiles de aprovisionamiento.');
+        }
+
         $db = \Config\Database::connect();
 
         $row = $db->table('device_share_tokens')
@@ -1239,17 +1261,71 @@ class DeviceController extends BaseController
             );
         }
 
-        $platform = (string) ($this->request->getGet('platform') ?: 'yml');
+        $platform = strtolower(trim((string) ($this->request->getGet('platform') ?: 'yml')));
         $slug     = url_title((string) $device->name, '-', true) ?: 'nodo-' . $device->id;
         $bundle   = \App\Libraries\NebulaInstallerService::buildForPlatform($platform, $slug, $payload['content']);
 
+        // Requisitos de seguridad de NetCrew Client para YAML: UTF-8 válido y máximo 256 KB
+        if (!in_array($platform, ['mac', 'macos', 'darwin', 'mac-sh', 'windows', 'win', 'win-ps1', 'linux'], true)) {
+            $body = (string) $bundle['body'];
+            if (!mb_check_encoding($body, 'UTF-8')) {
+                $body = mb_convert_encoding($body, 'UTF-8');
+            }
+
+            $maxBytes = config('NetCrewClient')->maxYmlBytes;
+            if (strlen($body) > $maxBytes) {
+                log_message('error', "YAML de aprovisionamiento excede {$maxBytes} bytes para dispositivo ID {$device->id}");
+                return $this->response
+                    ->setStatusCode(413)
+                    ->setHeader('Content-Type', 'text/plain; charset=utf-8')
+                    ->setBody('El archivo de configuración supera el tamaño máximo permitido (256 KB).');
+            }
+
+            $bundle['contentType'] = 'application/yaml; charset=utf-8';
+            $bundle['body']        = $body;
+        }
+
         return $this->response->setHeader('Content-Type', $bundle['contentType'])
+                                ->setHeader('Content-Length', (string) strlen($bundle['body']))
                                 ->setHeader('Content-Disposition', 'attachment; filename="' . $bundle['filename'] . '"')
                                 ->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
                                 ->setHeader('Pragma', 'no-cache')
                                 ->setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive')
                                 ->setHeader('Referrer-Policy', 'no-referrer')
                                 ->setBody($bundle['body']);
+    }
+
+    /**
+     * Comprueba si la petición actual llega por HTTPS (o es entorno local de desarrollo).
+     */
+    protected function isSecureProvisioningRequest(): bool
+    {
+        if ($this->request->isSecure()) {
+            return true;
+        }
+
+        $forwardedProto = strtolower(trim($this->request->getHeaderLine('X-Forwarded-Proto')));
+        if ($forwardedProto === 'https') {
+            return true;
+        }
+
+        $host = strtolower((string) $this->request->getUri()->getHost());
+        return in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+    }
+
+    /**
+     * Construye una URL de aprovisionamiento forzando https:// fuera de localhost.
+     */
+    protected function buildProvisioningUrl(string $path): string
+    {
+        $url  = site_url($path);
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+
+        if ($host !== '' && !in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
+            $url = (string) preg_replace('/^http:\/\//i', 'https://', $url);
+        }
+
+        return $url;
     }
 
     // ---------------------------------------------------------------------

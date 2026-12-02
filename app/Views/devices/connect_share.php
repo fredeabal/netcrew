@@ -1,3 +1,10 @@
+<?php
+  $clientConfig = $clientConfig ?? config('NetCrewClient');
+  $downloads    = $clientConfig->downloads;
+  $shareUrl     = $shareUrl ?? site_url('connect/' . $token);
+  $downloadUrl  = $downloadUrl ?? site_url('connect/' . $token . '/download');
+  $deepLinkUrl  = $deepLinkUrl ?? $clientConfig->buildDeepLink($token, $shareUrl);
+?>
 <!DOCTYPE html>
 <html lang="es" dir="ltr" data-bs-theme="dark">
 <head>
@@ -17,7 +24,7 @@
 
     <h4 class="fw-semibold text-white mb-2"><?= esc($device->name) ?></h4>
     <p class="text-muted small mb-4">
-      Descarga el archivo <code>.yml</code> o pega este enlace en <strong>NetCrew Client</strong> para conectarte.
+      Abre este perfil directamente en <strong>NetCrew Client</strong> o descarga el archivo <code>.yml</code> para conectarte.
     </p>
 
     <div class="bg-dark p-3 rounded-3 text-start small mb-4 border border-secondary border-opacity-25">
@@ -36,28 +43,46 @@
       <select id="sharePlatformSelect" class="form-select">
         <option value="desktop">macOS / Windows / Linux (NetCrew Client)</option>
         <option value="linux-cli">Linux Servidor / Headless (Terminal)</option>
-        <option value="mobile">iPhone / iPad / Android</option>
+        <option value="mobile">Android (NetCrew Client) / iOS (Nebula)</option>
       </select>
     </div>
 
     <div id="shareDesktopSection" class="text-start mb-3">
       <div class="d-grid gap-2">
-        <a href="<?= site_url('connect/' . $token . '/download?platform=yml') ?>" class="btn btn-primary py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2">
-          <i class="ti ti-download"></i>
-          <span>Descargar perfil (.yml)</span>
+        <a href="<?= esc($deepLinkUrl, 'attr') ?>" class="btn btn-primary py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2">
+          <i class="ti ti-plug-connected"></i>
+          <span>Abrir en NetCrew Client</span>
         </a>
-        <button type="button" id="btnCopyAppLink" class="btn btn-outline-primary py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2">
+        <a href="<?= esc($downloadUrl . '?platform=yml', 'attr') ?>" class="btn btn-outline-primary py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2">
+          <i class="ti ti-download"></i>
+          <span>Descargar archivo (.yml)</span>
+        </a>
+        <button type="button" id="btnCopyAppLink" class="btn btn-outline-secondary py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2">
           <i class="ti ti-copy"></i>
-          <span>Copiar enlace para NetCrew Client</span>
+          <span>Copiar enlace temporal</span>
         </button>
       </div>
-      <div class="text-center mt-3">
-        <small class="text-muted d-block">
-          ¿Aún no tienes la app?
-          <a href="https://github.com/fredeabal/netcrew-app/releases" target="_blank" rel="noopener" class="text-primary text-decoration-none fw-semibold">
-            Descargar NetCrew Client <i class="ti ti-external-link"></i>
+
+      <div class="mt-3 p-3 rounded-3 bg-dark border border-secondary border-opacity-25">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <small class="text-muted fw-semibold">¿Aún no tienes NetCrew Client?</small>
+          <a href="<?= esc($clientConfig->latestReleaseUrl, 'attr') ?>" target="_blank" rel="noopener" class="small text-primary text-decoration-none fw-semibold">
+            Ver release <i class="ti ti-external-link"></i>
           </a>
-        </small>
+        </div>
+        <div class="d-flex flex-wrap gap-1">
+          <a href="<?= esc($downloads['macos_dmg'], 'attr') ?>" class="btn btn-sm btn-outline-light border-secondary border-opacity-50 py-1 px-2 fs-2">macOS (.dmg)</a>
+          <a href="<?= esc($downloads['windows_exe'], 'attr') ?>" class="btn btn-sm btn-outline-light border-secondary border-opacity-50 py-1 px-2 fs-2">Windows (.exe)</a>
+          <a href="<?= esc($downloads['windows_msi'], 'attr') ?>" class="btn btn-sm btn-outline-light border-secondary border-opacity-50 py-1 px-2 fs-2">Windows (.msi)</a>
+          <a href="<?= esc($downloads['linux_deb'], 'attr') ?>" class="btn btn-sm btn-outline-light border-secondary border-opacity-50 py-1 px-2 fs-2">Linux (.deb)</a>
+          <a href="<?= esc($downloads['linux_appimage'], 'attr') ?>" class="btn btn-sm btn-outline-light border-secondary border-opacity-50 py-1 px-2 fs-2">AppImage</a>
+          <a href="<?= esc($downloads['linux_rpm'], 'attr') ?>" class="btn btn-sm btn-outline-light border-secondary border-opacity-50 py-1 px-2 fs-2">Linux (.rpm)</a>
+        </div>
+        <div class="mt-2">
+          <a href="<?= esc($downloads['sha256sums'], 'attr') ?>" target="_blank" rel="noopener" class="small text-muted text-decoration-none">
+            <i class="ti ti-shield-check"></i> Checksums SHA-256 (<code>SHA256SUMS.txt</code>)
+          </a>
+        </div>
       </div>
     </div>
 
@@ -72,13 +97,31 @@
       </div>
     </div>
 
-    <div id="shareMobileSection" class="d-none">
+    <div id="shareMobileSection" class="text-start d-none">
       <div class="d-grid gap-2">
-        <a href="<?= site_url('connect/' . $token . '/download?platform=yml') ?>" class="btn btn-primary py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2">
-          <i class="ti ti-download"></i>
-          <span>Descargar configuración (.yml)</span>
+        <a href="<?= esc($deepLinkUrl, 'attr') ?>" class="btn btn-primary py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2">
+          <i class="ti ti-plug-connected"></i>
+          <span>Abrir en NetCrew Client (Android)</span>
         </a>
-        <small class="text-muted d-block mt-1">Instala la app gratuita <strong>Nebula</strong> en App Store o Google Play e importa el archivo.</small>
+        <a href="<?= esc($downloadUrl . '?platform=yml', 'attr') ?>" class="btn btn-outline-primary py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2">
+          <i class="ti ti-download"></i>
+          <span>Descargar archivo (.yml)</span>
+        </a>
+      </div>
+      <div class="mt-3 p-3 rounded-3 bg-dark border border-secondary border-opacity-25 small text-muted">
+        <div class="mb-2">
+          <strong class="text-white">Android:</strong> instala
+          <a href="<?= esc($downloads['android_apk'], 'attr') ?>" class="text-primary text-decoration-none fw-semibold">NetCrew Client (.apk)</a>
+          y pulsa «Abrir en NetCrew Client».
+        </div>
+        <div class="mb-2">
+          <strong class="text-white">iPhone / iPad:</strong> descarga el archivo <code>.yml</code> e impórtalo en la app gratuita <strong>Nebula</strong> desde App Store.
+        </div>
+        <div>
+          <a href="<?= esc($downloads['sha256sums'], 'attr') ?>" target="_blank" rel="noopener" class="text-muted text-decoration-none">
+            <i class="ti ti-shield-check"></i> Checksums SHA-256 (<code>SHA256SUMS.txt</code>)
+          </a>
+        </div>
       </div>
     </div>
 
@@ -91,7 +134,8 @@
 
   <script {csp-script-nonce}>
     document.addEventListener("DOMContentLoaded", function () {
-      const baseDownloadUrl = <?= json_encode(site_url('connect/' . $token . '/download')) ?>;
+      const baseDownloadUrl = <?= json_encode($downloadUrl) ?>;
+      const shareUrl = <?= json_encode($shareUrl) ?>;
 
       const selectEl = document.getElementById('sharePlatformSelect');
       const desktopSec = document.getElementById('shareDesktopSection');
@@ -135,10 +179,10 @@
       if (btnCopyAppLink) {
         btnCopyAppLink.addEventListener('click', function () {
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(window.location.href).then(() => {
+            navigator.clipboard.writeText(shareUrl || window.location.href).then(() => {
               btnCopyAppLink.innerHTML = '<i class="ti ti-check"></i><span>¡Enlace copiado!</span>';
               setTimeout(() => {
-                btnCopyAppLink.innerHTML = '<i class="ti ti-copy"></i><span>Copiar enlace para NetCrew Client</span>';
+                btnCopyAppLink.innerHTML = '<i class="ti ti-copy"></i><span>Copiar enlace temporal</span>';
               }, 2500);
             });
           }
@@ -160,4 +204,3 @@
   </script>
 </body>
 </html>
-

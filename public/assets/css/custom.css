@@ -364,7 +364,9 @@ code,
 
 @media (min-width: 768px) {
     .search-form-responsive {
-        width: 280px;
+        flex: 1 1 0%;
+        width: auto;
+        min-width: 0;
     }
 }
 

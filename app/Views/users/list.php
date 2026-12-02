@@ -32,9 +32,9 @@
     <div class="col-12">
         <div class="card">
             <div class="card-body">
-                <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+                <div class="d-flex flex-wrap flex-md-nowrap align-items-center mb-4 gap-3">
                     <?php if (!empty($isSuperAdmin) && !empty($companies)): ?>
-                    <form method="get" action="<?= site_url('users') ?>" class="d-flex align-items-center gap-2" style="min-width: 220px;">
+                    <form method="get" action="<?= site_url('users') ?>" class="d-flex align-items-center gap-2 flex-shrink-0" style="min-width: 220px;">
                         <?php if (!empty($search)): ?>
                             <input type="hidden" name="q" value="<?= esc($search) ?>">
                         <?php endif; ?>
@@ -48,7 +48,7 @@
                         </select>
                     </form>
                     <?php endif; ?>
-                    <div class="d-flex align-items-center gap-2 search-form-responsive ms-md-auto">
+                    <div class="d-flex align-items-center gap-2 search-form-responsive">
                         <div class="position-relative w-100 search-box-container">
                             <input type="text" id="search-users" class="form-control" placeholder="Buscar usuario...">
                             <i class="ti ti-search search-icon text-muted"></i>
